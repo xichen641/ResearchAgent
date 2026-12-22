@@ -15,14 +15,21 @@ backups/
 /docs/2026-10-13-research-assistant-v2-iteration-plan.zh-CN.md
 
 # Local tool state and dependency caches.
+/.agents/
+/.cindy-worktrees/
+/.claude/
 /.codex/
+.vscode/
+.idea/
 .worktrees/
 .venv/
 node_modules/
 .pnpm-store/
 
-# Python bytecode, checks, and test coverage.
+# Python bytecode, packaging, checks, and test coverage.
 __pycache__/
+*.egg-info/
+/backend/dist/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
