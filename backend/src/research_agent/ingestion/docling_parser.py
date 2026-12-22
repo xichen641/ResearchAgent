@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from importlib.metadata import version as package_version
 from io import BytesIO
 import json
@@ -47,61 +48,25 @@ class DoclingDocumentParser:
         for item, _level in document.iterate_items():
             if not isinstance(item, (TextItem, TableItem, PictureItem)):
                 continue
-            element_id = item.self_ref
             if isinstance(item, SectionHeaderItem):
                 header_level = max(item.level, 1)
                 section_stack = section_stack[: header_level - 1]
                 section_stack.append(item.text)
-                text = item.text
-                kind = "section_header"
-            elif isinstance(item, TableItem):
-                text = item.export_to_markdown(document)
-                kind = "table"
-            elif isinstance(item, PictureItem):
-                text = item.caption_text(document)
-                kind = "picture"
-            else:
-                text = item.text
-                kind = item.label.value
-
-            # Emit every provenance entry so multi-page tables and pictures keep
-            # their full source trace; only text uses char spans for per-page text.
-            # 输出每条溯源记录以保留跨页表格和图片的完整来源；仅文本按字符区间拆分内容。
-            provenance_count = max(len(item.prov), 1)
-            for provenance_index in range(provenance_count):
-                normalized_id = (
-                    element_id
-                    if provenance_index == 0
-                    else f"{element_id}@prov-{provenance_index}"
-                )
-                normalized_text = text
-                if isinstance(item, TextItem) and provenance_count > 1:
-                    start, end = item.prov[provenance_index].charspan
-                    normalized_text = item.text[start:end]
-                page_number, bbox = _provenance(item, document, provenance_index)
-                if page_number == 0:
-                    warnings.append(f"missing provenance for {normalized_id}")
-                elements.append(
-                    ParsedElement(
-                        element_id=normalized_id,
-                        kind=kind,
-                        text=normalized_text,
-                        section_path=tuple(section_stack),
-                        page_number=page_number,
-                        bbox=bbox,
-                    )
-                )
+            for element in positioned_elements(item, document, tuple(section_stack)):
+                if element.page_number == 0:
+                    warnings.append(f"missing provenance for {element.element_id}")
+                elements.append(element)
 
             if isinstance(item, PictureItem):
                 image = item.get_image(document)
                 if image is None:
-                    warnings.append(f"missing image data for {element_id}")
+                    warnings.append(f"missing image data for {item.self_ref}")
                     continue
                 output = BytesIO()
                 image.save(output, format="PNG")
                 images.append(
                     ParsedImage(
-                        image_id=element_id,
+                        image_id=item.self_ref,
                         content=output.getvalue(),
                         content_type="image/png",
                     )
@@ -121,6 +86,36 @@ class DoclingDocumentParser:
             images=images,
             page_count=len(document.pages),
             warnings=tuple(warnings),
+        )
+
+
+def positioned_elements(
+    item: TextItem | TableItem | PictureItem,
+    document: DoclingDocument,
+    section_path: tuple[str, ...] = (),
+) -> Iterator[ParsedElement]:
+    """Emit a block for each source location, in original reading order."""
+    if isinstance(item, TableItem):
+        text, kind = item.export_to_markdown(document), "table"
+    elif isinstance(item, PictureItem):
+        text, kind = item.caption_text(document), "picture"
+    else:
+        text, kind = item.text, item.label.value
+
+    provenance_count = max(len(item.prov), 1)
+    for index in range(provenance_count):
+        page_number, bbox = _provenance(item, document, index)
+        content = text
+        if isinstance(item, TextItem) and provenance_count > 1:
+            start, end = item.prov[index].charspan
+            content = item.text[start:end]
+        yield ParsedElement(
+            element_id=f"{item.self_ref}@prov-{index}" if index else item.self_ref,
+            kind=kind,
+            text=content,
+            section_path=section_path,
+            page_number=page_number,
+            bbox=bbox,
         )
 
 

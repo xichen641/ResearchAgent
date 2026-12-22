@@ -1,0 +1,18 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: research_m1
+      POSTGRES_USER: research_m1
+      POSTGRES_PASSWORD: local_m1_only
+    ports:
+      - "127.0.0.1:55441:5432"
+    volumes:
+      - m1_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U research_m1 -d research_m1"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  m1_postgres:

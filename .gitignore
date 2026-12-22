@@ -6,6 +6,7 @@
 
 # Private research materials, local reports, and backups.
 /datasets/
+/data/
 evaluation/papers/
 .tmp/
 backups/
@@ -35,6 +36,7 @@ coverage/
 
 # Frontend build output and browser test artifacts.
 frontend/.next/
+frontend/m1/dist/
 frontend/playwright-report/
 frontend/test-results/
 *.tsbuildinfo

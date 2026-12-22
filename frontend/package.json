@@ -5,6 +5,8 @@
   "packageManager": "pnpm@10.19.0",
   "scripts": {
     "dev": "next dev",
+    "dev:m1": "vite m1 --config m1/vite.config.mjs",
+    "build:m1": "vite build m1 --config m1/vite.config.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
@@ -32,6 +34,7 @@
     "jsdom": "^29.1.1",
     "tailwindcss": "^4",
     "typescript": "^5",
+    "vite": "8.1.5",
     "vite-tsconfig-paths": "^6.1.1",
     "vitest": "^4.1.10"
   }

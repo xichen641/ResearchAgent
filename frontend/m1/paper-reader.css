@@ -1,0 +1,44 @@
+.reader, .reading > *, .reader-head > div { min-width: 0; }
+.reader-head a { flex-shrink: 0; }
+.reader a { color: #225596; }
+.reader small { color: #52657b; }
+.reading { grid-template-columns: minmax(140px, 22%) minmax(0, 1fr); }
+.outline h4, .section-heading h4 { margin: 0; }
+.outline { padding-block: 18px; }
+.outline summary { cursor: pointer; }
+.outline p { color: #52657b; font-size: .875rem; line-height: 1.5; overflow-wrap: anywhere; }
+.chapter-list { margin-top: 10px; gap: 2px; }
+.chapter-list button { display: grid; gap: 3px; overflow-wrap: anywhere; line-height: 1.3; }
+.chapter-list button:hover, .bookmarks button:hover:enabled { background: #f1f5fa; }
+.chapter-list [aria-current="location"] { background: #e8f0ff; color: #184a8a; }
+.chapter-list small { font-size: .75rem; }
+.bookmarks { margin-top: 18px; padding-top: 14px; border-top: 1px solid #dce4ed; }
+.bookmarks summary { font-weight: 600; }
+.parse-details { margin-top: 12px; font-size: .82rem; color: #52657b; }
+.section-text { padding-top: 18px; overflow-wrap: anywhere; }
+.section-heading { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.section-heading h4 { font-size: 1.18rem; line-height: 1.4; }
+.section-heading button, .outline .read-error button, .read-error button {
+  width: auto; flex-shrink: 0; border: 1px solid #cbd5e1; border-radius: 6px;
+  padding: 5px 10px; background: white; color: #244f87;
+}
+.read-error { color: #92213b; }
+.source-block { margin: 20px 0; }
+.source-block p { margin: 4px 0; white-space: pre-wrap; line-height: 1.65; }
+.source-block a, .source-block small, .kind { font-size: .8rem; }
+.kind { display: block; margin-bottom: 4px; color: #52657b; }
+.table-text { overflow-x: auto; padding: 8px; background: #f5f7fa; font-size: .85rem; }
+.pagination { flex-wrap: wrap; }
+.upload { position: relative; }
+.upload input { display: block; position: absolute; width: 1px; height: 1px; opacity: 0; }
+.upload:focus-within { outline: 2px solid #172033; outline-offset: 3px; }
+@media (min-width: 801px) and (max-width: 1250px) {
+  .layout { grid-template-columns: 190px minmax(0, 1fr); }
+  .workspace { grid-template-columns: minmax(150px, 20%) minmax(0, 1fr); gap: 12px; }
+  main { padding: 20px; }
+  .reader, .papers { padding: 14px; }
+}
+@media (max-width: 800px) {
+  .reading { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .chapter-list { max-height: 15rem; overflow-y: auto; }
+}
