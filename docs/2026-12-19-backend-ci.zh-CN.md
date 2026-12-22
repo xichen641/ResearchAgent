@@ -4,7 +4,7 @@
 
 ## 首版设计
 
-- 通过 `.github/workflows/ci.yml` 在拉取请求、推送到 `main` 和手动触发时执行。只授予仓库内容读取权限，不保留检出凭据。
+- 通过 `.github/workflows/ci.yml` 在拉取请求、推送到 `main` / `dev` 和手动触发时执行。只授予仓库内容读取权限，不保留检出凭据。
 - 一个 Ubuntu 作业共享一次依赖安装。在 `backend` 使用 `.python-version` 指定的 Python 和 `uv sync --locked --group dev`。依赖声明与锁文件不一致时停止，修正声明或更新锁文件后重跑。
 - 将三项检查分成独立步骤。安装成功后，即使一项失败，其他检查也继续执行，任一失败使作业失败。取消作业时停止后续检查。
 - Ruff 检查整个后端的 lint 规则。Pyright 检查 `src` 下的应用代码。pytest 执行单元测试和未标记为 `integration` 的契约测试，避免启动 Docker 服务。
