@@ -54,3 +54,6 @@ frontend/test-results/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Local OpenDesign drafts; canonical interaction designs live in ResearchAgentDesign/docs/.
+/opendesign-projects/
