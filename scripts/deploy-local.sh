@@ -73,9 +73,32 @@ else
 fi
 
 echo "[2/5] Fetching exact commit ${TARGET_SHA} from origin..."
-git fetch --prune origin
 if ! git cat-file -e "${TARGET_SHA}^{commit}" 2>/dev/null; then
-  git fetch origin "${TARGET_SHA}"
+  FETCH_OK=0
+  for attempt in 1 2 3; do
+    echo "Git fetch attempt ${attempt}/3..."
+    if GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=20 \
+      timeout 45 git fetch --prune origin; then
+      if git cat-file -e "${TARGET_SHA}^{commit}" 2>/dev/null; then
+        FETCH_OK=1
+        break
+      fi
+    fi
+    if GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=20 \
+      timeout 45 git fetch origin "${TARGET_SHA}"; then
+      if git cat-file -e "${TARGET_SHA}^{commit}" 2>/dev/null; then
+        FETCH_OK=1
+        break
+      fi
+    fi
+    sleep 3
+  done
+  if [ "${FETCH_OK}" -ne 1 ]; then
+    echo "ERROR: Failed to fetch commit ${TARGET_SHA} from origin after 3 attempts." >&2
+    exit 1
+  fi
+else
+  echo "Commit ${SHORT_SHA} already present locally; skipping network fetch."
 fi
 git checkout --force "${TARGET_SHA}"
 chmod +x scripts/backup.sh scripts/restore.sh scripts/deploy-local.sh
