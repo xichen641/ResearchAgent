@@ -1,0 +1,127 @@
+name: Deploy Lab Server
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target lab server environment (dev=8001, prod=8000)"
+        required: true
+        default: "dev"
+        type: choice
+        options:
+          - dev
+          - prod
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.event_name == 'workflow_run' && 'prod' || inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  ci-gate:
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: [ci-gate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    if: >-
+      always() && (
+        (github.event_name == 'workflow_run' &&
+         github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.head_branch == 'main' &&
+         github.event.workflow_run.conclusion == 'success') ||
+        (github.event_name == 'workflow_dispatch' &&
+         needs.ci-gate.result == 'success')
+      )
+    steps:
+      - name: Resolve target environment and commit SHA
+        id: target
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_ENV: ${{ inputs.environment }}
+          REF_NAME: ${{ github.ref_name }}
+          DISPATCH_SHA: ${{ github.sha }}
+          WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ "${EVENT_NAME}" = "workflow_run" ]; then
+            TARGET_ENV="prod"
+            TARGET_SHA="${WORKFLOW_RUN_SHA}"
+          else
+            TARGET_ENV="${INPUT_ENV}"
+            TARGET_SHA="${DISPATCH_SHA}"
+            if [ "${TARGET_ENV}" = "prod" ] && [ "${REF_NAME}" != "main" ]; then
+              echo "::error::Refusing to deploy non-main branch '${REF_NAME}' to prod. Switch to 'main' or choose 'dev'."
+              exit 1
+            fi
+          fi
+          if [[ ! "${TARGET_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Resolved invalid commit SHA: ${TARGET_SHA}"
+            exit 1
+          fi
+          echo "env=${TARGET_ENV}" >> "${GITHUB_OUTPUT}"
+          echo "sha=${TARGET_SHA}" >> "${GITHUB_OUTPUT}"
+          echo "Deploying env=${TARGET_ENV} sha=${TARGET_SHA}"
+
+      - name: Validate deployment secrets
+        shell: bash
+        env:
+          XIXI_DEPLOY_SSH_KEY: ${{ secrets.XIXI_DEPLOY_SSH_KEY }}
+          XIXI_DEPLOY_KNOWN_HOSTS: ${{ secrets.XIXI_DEPLOY_KNOWN_HOSTS }}
+          XIXI_JUMP_HOST: ${{ secrets.XIXI_JUMP_HOST }}
+          XIXI_JUMP_USER: ${{ secrets.XIXI_JUMP_USER }}
+          XIXI_TARGET_HOST: ${{ secrets.XIXI_TARGET_HOST }}
+          XIXI_TARGET_USER: ${{ secrets.XIXI_TARGET_USER }}
+        run: |
+          set -euo pipefail
+          missing=()
+          for var in XIXI_DEPLOY_SSH_KEY XIXI_DEPLOY_KNOWN_HOSTS XIXI_JUMP_HOST XIXI_JUMP_USER XIXI_TARGET_HOST XIXI_TARGET_USER; do
+            if [ -z "${!var:-}" ]; then
+              missing+=("${var}")
+            fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing required GitHub Actions Secrets: ${missing[*]}"
+            exit 1
+          fi
+
+      - name: Trigger restricted deployment over jump host
+        shell: bash
+        env:
+          XIXI_DEPLOY_SSH_KEY: ${{ secrets.XIXI_DEPLOY_SSH_KEY }}
+          XIXI_DEPLOY_KNOWN_HOSTS: ${{ secrets.XIXI_DEPLOY_KNOWN_HOSTS }}
+          XIXI_JUMP_HOST: ${{ secrets.XIXI_JUMP_HOST }}
+          XIXI_JUMP_USER: ${{ secrets.XIXI_JUMP_USER }}
+          XIXI_TARGET_HOST: ${{ secrets.XIXI_TARGET_HOST }}
+          XIXI_TARGET_USER: ${{ secrets.XIXI_TARGET_USER }}
+          TARGET_ENV: ${{ steps.target.outputs.env }}
+          TARGET_SHA: ${{ steps.target.outputs.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "${XIXI_DEPLOY_SSH_KEY}" > ~/.ssh/deploy_key
+          printf '%s\n' "${XIXI_DEPLOY_KNOWN_HOSTS}" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/deploy_key ~/.ssh/known_hosts
+          trap 'rm -f ~/.ssh/deploy_key ~/.ssh/known_hosts' EXIT
+
+          PROXY_CMD="ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=~/.ssh/known_hosts -o ConnectTimeout=15 -W %h:%p ${XIXI_JUMP_USER}@${XIXI_JUMP_HOST}"
+          ssh -i ~/.ssh/deploy_key \
+            -o BatchMode=yes \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile=~/.ssh/known_hosts \
+            -o ConnectTimeout=15 \
+            -o ServerAliveInterval=30 \
+            -o ProxyCommand="${PROXY_CMD}" \
+            "${XIXI_TARGET_USER}@${XIXI_TARGET_HOST}" \
+            "deploy ${TARGET_ENV} ${TARGET_SHA}"

@@ -41,11 +41,12 @@ coverage.xml
 htmlcov/
 coverage/
 
-# Frontend build output and browser test artifacts.
-frontend/.next/
-frontend/m1/dist/
-frontend/playwright-report/
-frontend/test-results/
+# Client build outputs and test artifacts.
+client/dist/
+client/dist-electron/
+client/release/
+client/playwright-report/
+client/test-results/
 *.tsbuildinfo
 
 # Runtime logs and operating-system metadata.

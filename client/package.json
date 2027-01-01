@@ -1,0 +1,51 @@
+{
+  "name": "xixi-client",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Xixi v1 local desktop client (Electron + React 19 + PDF.js + local CodexAppServerAdapter)",
+  "main": "dist-electron/main.cjs",
+  "scripts": {
+    "generate:api": "openapi-ts -i ./shared/openapi.json -o ./src/api/generated -c @hey-api/client-fetch",
+    "dev:renderer": "vite --host 127.0.0.1 --port 5173",
+    "build:renderer": "vite build",
+    "build:electron": "node scripts/build-electron.mjs",
+    "build": "pnpm run build:renderer && pnpm run build:electron",
+    "start:electron": "electron .",
+    "dev": "concurrently -k \"pnpm:dev:renderer\" \"pnpm:build:electron && electron .\"",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.electron.json",
+    "test": "vitest run"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron",
+      "esbuild"
+    ]
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.66.0",
+    "lucide-react": "^0.475.0",
+    "pdfjs-dist": "^4.10.38",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "zustand": "^5.0.3"
+  },
+  "devDependencies": {
+    "@hey-api/client-fetch": "^0.8.3",
+    "@hey-api/openapi-ts": "^0.65.0",
+    "@tailwindcss/vite": "^4.0.9",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.2.0",
+    "@types/node": "^22.13.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "electron": "^34.2.0",
+    "esbuild": "^0.25.0",
+    "jsdom": "^26.0.0",
+    "tailwindcss": "^4.0.9",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.7"
+  }
+}

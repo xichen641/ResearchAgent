@@ -1,165 +1,103 @@
+# Xixi v1 Laboratory Server Stack (Plan A)
+# Zero Redis, Zero Celery, Zero MinIO:
+# - PostgreSQL 17 (with pgvector + pg_trgm + SKIP LOCKED parse queue)
+# - FastAPI core API bound strictly to 127.0.0.1 for SSH tunnel / Tailscale access
+# - Isolated worker-ingest process for MinerU / Docling / pypdfium2 parsing
+
 services:
-  api:
-    build:
-      context: ..
-      dockerfile: backend/Dockerfile
-    env_file: ../.env
-    environment:
-      MINIO_PUBLIC_ENDPOINT: localhost:${MINIO_HOST_PORT:-9000}
-      WEB_ORIGIN: http://localhost:${WEB_HOST_PORT:-3000}
+  postgres:
+    image: ${XIXI_PG_IMAGE:-pgvector/pgvector:pg17}
     restart: unless-stopped
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-      redis:
-        condition: service_healthy
-      minio:
-        condition: service_started
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-xixi}
+      POSTGRES_USER: ${POSTGRES_USER:-xixi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     ports:
-      - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
+      - "127.0.0.1:${XIXI_PG_PORT:-5432}:5432"
+    volumes:
+      - xixi_pgdata:/var/lib/postgresql/data
     healthcheck:
-      test:
-        - CMD
-        - /app/.venv/bin/python
-        - -c
-        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=3)"
-      interval: 10s
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-xixi} -d ${POSTGRES_DB:-xixi}"]
+      interval: 5s
       timeout: 5s
       retries: 12
-      start_period: 10s
-
-  worker:
-    build:
-      context: ..
-      dockerfile: backend/Dockerfile
-    command:
-      - /app/.venv/bin/celery
-      - -A
-      - research_agent.tasks.celery_app:celery_app
-      - worker
-      - --loglevel=INFO
-      - --queues=paper_ingestion,note_generation,chat_generation
-      - --concurrency=1
-      - --hostname=worker@%h
-    env_file: ../.env
-    restart: unless-stopped
-    mem_limit: 4g
-    cpus: "2.0"
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-      redis:
-        condition: service_healthy
-      minio:
-        condition: service_started
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - >-
-          /app/.venv/bin/celery -A research_agent.tasks.celery_app:celery_app
-          inspect ping --destination worker@$$HOSTNAME --timeout 5 | grep -q pong
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 15s
 
   migrate:
+    image: ${XIXI_BACKEND_IMAGE:-xixi-backend:local}
     build:
-      context: ..
-      dockerfile: backend/Dockerfile
-    command:
-      ["/app/.venv/bin/python", "-m", "research_agent.bootstrap"]
-    env_file: ../.env
+      context: ../backend
+      args:
+        PYTHON_IMAGE: ${XIXI_PYTHON_IMAGE:-python:3.12-slim}
+        PIP_INDEX_URL: ${XIXI_PIP_INDEX_URL:-}
+        UV_DEFAULT_INDEX: ${XIXI_UV_DEFAULT_INDEX:-}
     depends_on:
       postgres:
         condition: service_healthy
+    environment:
+      XIXI_DATABASE_URL: postgresql://${POSTGRES_USER:-xixi}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-xixi}
+    command: ["alembic", "upgrade", "head"]
     restart: "no"
 
-  web:
+  api:
+    image: ${XIXI_BACKEND_IMAGE:-xixi-backend:local}
     build:
-      context: ../frontend
-      dockerfile: Dockerfile
+      context: ../backend
       args:
-        NEXT_PUBLIC_API_URL: http://127.0.0.1:${API_HOST_PORT:-8000}
+        PYTHON_IMAGE: ${XIXI_PYTHON_IMAGE:-python:3.12-slim}
+        PIP_INDEX_URL: ${XIXI_PIP_INDEX_URL:-}
+        UV_DEFAULT_INDEX: ${XIXI_UV_DEFAULT_INDEX:-}
+    user: "${XIXI_UID_GID:-1000:1000}"
     restart: unless-stopped
     depends_on:
-      api:
+      postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      XIXI_HOST: 0.0.0.0
+      XIXI_PORT: 8000
+      XIXI_DATABASE_URL: postgresql://${POSTGRES_USER:-xixi}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-xixi}
+      XIXI_DATA_DIR: /data/xixi
+      XIXI_SERVER_TOKEN: ${XIXI_SERVER_TOKEN:-}
+      XIXI_SERVER_TOKEN_SHA256: ${XIXI_SERVER_TOKEN_SHA256:-}
+      XIXI_PARSER_BACKEND: ${XIXI_PARSER_BACKEND:-auto}
+      XIXI_MINERU_API_URL: ${XIXI_MINERU_API_URL:-}
+      XIXI_DOCLING_API_URL: ${XIXI_DOCLING_API_URL:-}
     ports:
-      - "127.0.0.1:${WEB_HOST_PORT:-3000}:3000"
+      # Strictly loopback by default: connect from local laptop via SSH port-forwarding or Tailscale.
+      - "127.0.0.1:${XIXI_API_PORT:-8000}:8000"
+    volumes:
+      - ${XIXI_HOST_DATA_DIR:-../data/xixi-blobs}:/data/xixi
     healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - "fetch('http://localhost:3000/papers').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)\""]
       interval: 10s
       timeout: 5s
-      retries: 12
-      start_period: 10s
+      retries: 6
 
-  postgres:
-    image: pgvector/pgvector:pg17
-    environment:
-      POSTGRES_DB: research
-      POSTGRES_USER: research
-      POSTGRES_PASSWORD: research
+  worker-ingest:
+    image: ${XIXI_BACKEND_IMAGE:-xixi-backend:local}
+    build:
+      context: ../backend
+      args:
+        PYTHON_IMAGE: ${XIXI_PYTHON_IMAGE:-python:3.12-slim}
+        PIP_INDEX_URL: ${XIXI_PIP_INDEX_URL:-}
+        UV_DEFAULT_INDEX: ${XIXI_UV_DEFAULT_INDEX:-}
+    user: "${XIXI_UID_GID:-1000:1000}"
     restart: unless-stopped
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U research -d research"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    ports:
-      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
-
-  redis:
-    image: redis:7-alpine
-    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
-    restart: unless-stopped
-    volumes:
-      - ./redis.conf:/usr/local/etc/redis/redis.conf:ro
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
-    restart: unless-stopped
-    environment:
-      MINIO_ROOT_USER: research
-      MINIO_ROOT_PASSWORD: research-secret
-    volumes:
-      - minio_data:/data
-    ports:
-      - "127.0.0.1:${MINIO_HOST_PORT:-9000}:9000"
-      - "127.0.0.1:${MINIO_CONSOLE_HOST_PORT:-9001}:9001"
-
-  prometheus:
-    image: prom/prometheus:v3.8.1
-    profiles: ["observability"]
-    restart: unless-stopped
-    command:
-      - --config.file=/etc/prometheus/prometheus.yml
-      - --storage.tsdb.path=/prometheus
-      - --storage.tsdb.retention.time=15d
-    volumes:
-      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ./prometheus-alerts.yml:/etc/prometheus/research-agent-alerts.yml:ro
-      - prometheus_data:/prometheus
     depends_on:
-      api:
+      postgres:
         condition: service_healthy
-    ports:
-      - "127.0.0.1:${PROMETHEUS_HOST_PORT:-9090}:9090"
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      XIXI_DATABASE_URL: postgresql://${POSTGRES_USER:-xixi}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-xixi}
+      XIXI_DATA_DIR: /data/xixi
+      XIXI_PARSER_BACKEND: ${XIXI_PARSER_BACKEND:-auto}
+      XIXI_MINERU_API_URL: ${XIXI_MINERU_API_URL:-}
+      XIXI_DOCLING_API_URL: ${XIXI_DOCLING_API_URL:-}
+    volumes:
+      - ${XIXI_HOST_DATA_DIR:-../data/xixi-blobs}:/data/xixi
+    command: ["xixi-worker-ingest"]
 
 volumes:
-  postgres_data:
-  redis_data:
-  minio_data:
-  prometheus_data:
+  xixi_pgdata:

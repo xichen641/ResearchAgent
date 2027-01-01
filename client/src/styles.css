@@ -1,0 +1,37 @@
+@import "tailwindcss";
+
+:root {
+  --xixi-ink: #202f36;
+  --xixi-muted: #5b6d71;
+  --xixi-teal: #116659;
+  --xixi-teal-hover: #0b493f;
+  --xixi-teal-soft: #e6f3ed;
+  --xixi-line: #dce4e2;
+  --xixi-nav-bg: #f4f7f6;
+  --xixi-aside-bg: #fbfcfc;
+  --xixi-amber-bg: #fff2d9;
+  --xixi-amber-ink: #875313;
+  --xixi-amber-line: #ecdab6;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  color: var(--xixi-ink);
+  font-family: "Segoe UI", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
+  background: #ffffff;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.xixi-paper-font {
+  font-family: Georgia, "Noto Serif SC", "SimSun", serif;
+}

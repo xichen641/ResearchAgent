@@ -1,19 +1,33 @@
-FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+ARG PYTHON_IMAGE=python:3.12-slim
+FROM ${PYTHON_IMAGE}
+
+ARG PIP_INDEX_URL=""
+ARG UV_DEFAULT_INDEX=""
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    UV_LINK_MODE=copy \
+    HOME=/tmp \
+    PATH="/app/.venv/bin:${PATH}"
+
 WORKDIR /app
-ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
-COPY backend/pyproject.toml backend/uv.lock ./
-RUN uv sync --frozen --no-dev --no-install-project
-RUN apt-get update \
-    && apt-get install --yes --no-install-recommends \
-        libgl1 \
-        libglib2.0-0 \
-        libxcb1 \
-    && rm -rf /var/lib/apt/lists/*
-COPY backend/src ./src
-COPY backend/README.md ./README.md
-COPY backend/alembic.ini ./alembic.ini
-COPY backend/migrations ./migrations
-RUN uv sync --frozen --no-dev
-RUN useradd --create-home --uid 10001 researchagent
-USER researchagent
-CMD ["/app/.venv/bin/uvicorn", "research_agent.main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+RUN if [ -n "${PIP_INDEX_URL}" ]; then \
+      pip install --no-cache-dir -i "${PIP_INDEX_URL}" uv==0.11.28; \
+    else \
+      pip install --no-cache-dir uv==0.11.28; \
+    fi
+
+COPY pyproject.toml uv.lock .python-version alembic.ini ./
+COPY migrations ./migrations
+COPY src ./src
+
+RUN if [ -n "${UV_DEFAULT_INDEX}" ]; then \
+      UV_DEFAULT_INDEX="${UV_DEFAULT_INDEX}" uv sync --frozen --no-dev; \
+    else \
+      uv sync --locked --no-dev; \
+    fi && chmod -R a+rX /app
+
+EXPOSE 8000
+
+CMD ["xixi-api"]

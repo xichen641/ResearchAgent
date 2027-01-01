@@ -1,112 +1,57 @@
 from __future__ import annotations
 
-import asyncio
-from collections.abc import MutableMapping
+import os
 from logging.config import fileConfig
-from typing import Literal
 
 from alembic import context
-from sqlalchemy import Connection, pool
-from sqlalchemy.ext.asyncio import async_engine_from_config
-
-from research_agent.chat import models as chat_models  # noqa: F401
-from research_agent.config import get_settings
-from research_agent.discovery import models as discovery_models  # noqa: F401
-from research_agent.ingestion import models as ingestion_models  # noqa: F401
-from research_agent.notes import models as note_models  # noqa: F401
-from research_agent.papers import models as paper_models  # noqa: F401
-from research_agent.research import models as research_models  # noqa: F401
-from research_agent.retrieval import models as retrieval_models  # noqa: F401
-from research_agent.shared.db import Base
+from sqlalchemy import engine_from_config, pool
 
 config = context.config
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-target_metadata = Base.metadata
-LANGGRAPH_CHECKPOINT_TABLES = frozenset(
-    {
-        "checkpoint_migrations",
-        "checkpoints",
-        "checkpoint_blobs",
-        "checkpoint_writes",
-    }
-)
+target_metadata = None
 
 
-def include_name(
-    name: str | None,
-    type_: Literal[
-        "schema",
-        "table",
-        "column",
-        "index",
-        "unique_constraint",
-        "foreign_key_constraint",
-    ],
-    parent_names: MutableMapping[
-        Literal["schema_name", "table_name", "schema_qualified_table_name"],
-        str | None,
-    ],
-) -> bool:
-    del parent_names
-    # LangGraph owns these tables and migrates them through saver.setup().
-    # LangGraph 通过 saver.setup() 自行管理这些表及其迁移。
-    return not (type_ == "table" and name in LANGGRAPH_CHECKPOINT_TABLES)
-
-
-def _database_url() -> str:
-    configured_url = (config.get_main_option("sqlalchemy.url") or "").strip()
-    return configured_url or get_settings().database_url
+def _get_url() -> str:
+    env_url = os.environ.get("XIXI_DATABASE_URL") or os.environ.get("DATABASE_URL")
+    if env_url:
+        if env_url.startswith("postgresql://"):
+            return env_url.replace("postgresql://", "postgresql+psycopg://", 1)
+        return env_url
+    url = config.get_main_option("sqlalchemy.url")
+    if not url:
+        raise RuntimeError("XIXI_DATABASE_URL is required to run migrations")
+    return url
 
 
 def run_migrations_offline() -> None:
     context.configure(
-        url=_database_url(),
+        url=_get_url(),
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
-        compare_type=True,
-        include_name=include_name,
     )
-
     with context.begin_transaction():
         context.run_migrations()
 
 
-def do_run_migrations(connection: Connection) -> None:
-    context.configure(
-        connection=connection,
-        target_metadata=target_metadata,
-        compare_type=True,
-        include_name=include_name,
-    )
-
-    with context.begin_transaction():
-        context.run_migrations()
-
-
-async def run_async_migrations() -> None:
-    section = config.get_section(config.config_ini_section, {})
-    section["sqlalchemy.url"] = _database_url()
-    connectable = async_engine_from_config(
-        section,
+def run_migrations_online() -> None:
+    cfg = config.get_section(config.config_ini_section, {})
+    cfg["sqlalchemy.url"] = _get_url()
+    connectable = engine_from_config(
+        cfg,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )
-
-    async with connectable.connect() as connection:
-        await connection.run_sync(do_run_migrations)
-
-    await connectable.dispose()
+    with connectable.connect() as connection:
+        context.configure(connection=connection, target_metadata=target_metadata)
+        with context.begin_transaction():
+            context.run_migrations()
 
 
 if context.is_offline_mode():
     run_migrations_offline()
 else:
-    injected_connection = config.attributes.get("connection")
-    if injected_connection is not None:
-        do_run_migrations(injected_connection)
-    else:
-        asyncio.run(run_async_migrations())
+    run_migrations_online()
