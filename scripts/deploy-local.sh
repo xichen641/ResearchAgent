@@ -35,6 +35,13 @@ if [ ! -f .env ]; then
   exit 1
 fi
 
+BUNDLE_FILE="$(mktemp "/tmp/xixi-deploy-bundle-${ENV_NAME}.XXXXXX")"
+trap 'rm -f "${BUNDLE_FILE}"' EXIT
+if [ ! -t 0 ]; then
+  cat > "${BUNDLE_FILE}"
+  exec </dev/null
+fi
+
 LOCK_FILE="/tmp/xixi-deploy-${ENV_NAME}.lock"
 exec 9>"${LOCK_FILE}"
 echo "[deploy:${ENV_NAME}] Acquiring deployment lock ${LOCK_FILE}..."
@@ -73,12 +80,6 @@ else
 fi
 
 echo "[2/5] Fetching exact commit ${TARGET_SHA}..."
-BUNDLE_FILE="$(mktemp "/tmp/xixi-deploy-bundle-${ENV_NAME}.XXXXXX")"
-trap 'rm -f "${BUNDLE_FILE}"' EXIT
-if [ ! -t 0 ]; then
-  cat > "${BUNDLE_FILE}"
-fi
-
 if [ -s "${BUNDLE_FILE}" ]; then
   echo "Received git bundle over SSH stdin ($(wc -c < "${BUNDLE_FILE}") bytes); verifying..."
   git bundle verify "${BUNDLE_FILE}" >/dev/null
