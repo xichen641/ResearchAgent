@@ -69,7 +69,7 @@
 
 1. **前置校验**：校验 `.env` 存在、参数合法、仓库远端可拉取目标 `<commit_sha>`。
 2. **部署前自动快照备份**：若目标 PG17 容器已运行且存在 `research_space` 表，先调用 `scripts/backup.sh backups/pre-deploy-<timestamp>-<short_sha> <project>` 落盘（排除 `.env` 与所有令牌），并只保留最近 10 份自动发布备份防止磁盘膨胀。
-3. **代码精确切换**：`git fetch --prune origin` 后 `git checkout --force <commit_sha>`（不清理被 `.gitignore` 保护的 `.env`、`data/`、`backups/`）。
+3. **代码精确切换（`git bundle` 优先 + `origin` 回退）**：GitHub Actions 将精确提交打包为自包含 `git bundle` 经受限 SSH 标准输入直传，`deploy-local.sh` 通过 `git bundle verify` 与 `FETCH_HEAD == <commit_sha>` 强校验后 `git checkout --force <commit_sha>`（彻底规避实验室服务器出站直连 GitHub 的网络波动；本地手动运行时仍支持 `git fetch origin` 超时重试回退；且绝不清理被 `.gitignore` 保护的 `.env`、`data/`、`backups/`）。
 4. **构建、迁移与滚动重启**：
    - `docker compose -p <project> -f infra/compose.yaml --env-file .env build api`
    - `docker compose -p <project> -f infra/compose.yaml --env-file .env up -d`（自动先执行 `migrate` 容器 `alembic upgrade head`，迁移失败则中止，不启动新 `api`/`worker-ingest`）。

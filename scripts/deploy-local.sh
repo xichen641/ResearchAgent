@@ -72,8 +72,23 @@ else
   echo "PostgreSQL container not running yet; skipping pre-deploy backup."
 fi
 
-echo "[2/5] Fetching exact commit ${TARGET_SHA} from origin..."
-if ! git cat-file -e "${TARGET_SHA}^{commit}" 2>/dev/null; then
+echo "[2/5] Fetching exact commit ${TARGET_SHA}..."
+BUNDLE_FILE="$(mktemp "/tmp/xixi-deploy-bundle-${ENV_NAME}.XXXXXX")"
+trap 'rm -f "${BUNDLE_FILE}"' EXIT
+if [ ! -t 0 ]; then
+  cat > "${BUNDLE_FILE}"
+fi
+
+if [ -s "${BUNDLE_FILE}" ]; then
+  echo "Received git bundle over SSH stdin ($(wc -c < "${BUNDLE_FILE}") bytes); verifying..."
+  git bundle verify "${BUNDLE_FILE}" >/dev/null
+  git fetch "${BUNDLE_FILE}" HEAD
+  BUNDLE_HEAD="$(git rev-parse FETCH_HEAD)"
+  if [ "${BUNDLE_HEAD}" != "${TARGET_SHA}" ]; then
+    echo "ERROR: Bundle HEAD ${BUNDLE_HEAD} does not match expected ${TARGET_SHA}." >&2
+    exit 1
+  fi
+elif ! git cat-file -e "${TARGET_SHA}^{commit}" 2>/dev/null; then
   FETCH_OK=0
   for attempt in 1 2 3; do
     echo "Git fetch attempt ${attempt}/3..."

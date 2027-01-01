@@ -94,6 +94,13 @@ jobs:
             exit 1
           fi
 
+      - name: Checkout exact target commit for git bundle transport
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.target.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
       - name: Trigger restricted deployment over jump host
         shell: bash
         env:
@@ -112,7 +119,11 @@ jobs:
           printf '%s\n' "${XIXI_DEPLOY_SSH_KEY}" > ~/.ssh/deploy_key
           printf '%s\n' "${XIXI_DEPLOY_KNOWN_HOSTS}" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/deploy_key ~/.ssh/known_hosts
-          trap 'rm -f ~/.ssh/deploy_key ~/.ssh/known_hosts' EXIT
+          BUNDLE_PATH="/tmp/xixi-deploy-${TARGET_SHA}.bundle"
+          trap 'rm -f ~/.ssh/deploy_key ~/.ssh/known_hosts "${BUNDLE_PATH}"' EXIT
+
+          git bundle create "${BUNDLE_PATH}" HEAD
+          ls -lh "${BUNDLE_PATH}"
 
           PROXY_CMD="ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=~/.ssh/known_hosts -o ConnectTimeout=15 -W %h:%p ${XIXI_JUMP_USER}@${XIXI_JUMP_HOST}"
           ssh -i ~/.ssh/deploy_key \
@@ -124,4 +135,4 @@ jobs:
             -o ServerAliveInterval=30 \
             -o ProxyCommand="${PROXY_CMD}" \
             "${XIXI_TARGET_USER}@${XIXI_TARGET_HOST}" \
-            "deploy ${TARGET_ENV} ${TARGET_SHA}"
+            "deploy ${TARGET_ENV} ${TARGET_SHA}" < "${BUNDLE_PATH}"
